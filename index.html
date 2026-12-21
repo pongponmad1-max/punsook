@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ระบบบันทึกและแสดงผลข้อมูลการลงพื้นที่เรือนจำ | โครงการราชทัณฑ์ปันสุขฯ</title>
+
+  <!-- Fonts: Prompt (Headings) + Sarabun (Official Thai Body) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;600;700&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Styles -->
+  <link rel="stylesheet" href="css/styles.css" />
+
+  <!-- Libraries: ECharts 5 (Charts & Thailand Map), SheetJS (Excel Export), Lucide (Crisp Icons) -->
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/lucide@0.460.0/dist/umd/lucide.min.js" defer></script>
+
+  <!-- Bundled Real Sheet Snapshot + Verified 77-Province Thailand GeoJSON -->
+  <script src="data/seed-data.js" defer></script>
+  <script src="data/thailand-geo.js" defer></script>
+
+  <!-- App Modules -->
+  <script src="js/data-service.js" defer></script>
+  <script src="js/charts-map.js" defer></script>
+  <script src="js/export-report.js" defer></script>
+  <script src="js/app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Mobile Sidebar Backdrop -->
+    <div id="sidebar-backdrop" class="sidebar-backdrop"></div>
+
+    <!-- Sidebar -->
+    <aside id="sidebar" class="sidebar" aria-label="เมนูหลัก">
+      <div class="sidebar-brand">
+        <div class="brand-emblem" aria-hidden="true">
+          <i data-lucide="shield-check" style="width:24px;height:24px;"></i>
+        </div>
+        <div>
+          <div class="brand-title">ราชทัณฑ์ปันสุขฯ</div>
+          <div class="brand-subtitle">ระบบติดตามลงพื้นที่เรือนจำ</div>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav">
+        <div class="nav-section-label">ภาพรวมและการบันทึก</div>
+        <button type="button" class="nav-btn active" data-view="dashboard">
+          <i data-lucide="layout-dashboard" class="nav-icon" style="width:18px;height:18px;"></i>
+          <span>แดชบอร์ด &amp; แผนที่</span>
+        </button>
+        <button type="button" class="nav-btn" data-view="add-trip">
+          <i data-lucide="plus-circle" class="nav-icon" style="width:18px;height:18px;"></i>
+          <span>บันทึกการลงพื้นที่</span>
+          <span class="nav-badge gold">กรอกง่าย</span>
+        </button>
+
+        <div class="nav-section-label">ฐานข้อมูลและรายงาน</div>
+        <button type="button" class="nav-btn" data-view="trips">
+          <i data-lucide="calendar-clock" class="nav-icon" style="width:18px;height:18px;"></i>
+          <span>ประวัติการลงพื้นที่</span>
+          <span id="nav-badge-trips" class="nav-badge">0</span>
+        </button>
+        <button type="button" class="nav-btn" data-view="prisons">
+          <i data-lucide="building-2" class="nav-icon" style="width:18px;height:18px;"></i>
+          <span>ข้อมูลเรือนจำ (Master)</span>
+          <span id="nav-badge-prisons" class="nav-badge">0</span>
+        </button>
+        <button type="button" class="nav-btn" data-view="report">
+          <i data-lucide="file-spreadsheet" class="nav-icon" style="width:18px;height:18px;"></i>
+          <span>รายงานผู้บริหาร / Export</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="sync-card">
+          <div class="sync-status-row">
+            <span id="sync-dot" class="status-dot offline"></span>
+            <span id="sync-status-label">กำลังโหลดข้อมูล...</span>
+          </div>
+          <div id="sync-meta-time" class="sync-meta">เชื่อมโยง Google Sheet</div>
+        </div>
+        <button type="button" id="btn-open-settings" class="sidebar-link-btn">
+          <i data-lucide="plug-zap" style="width:15px;height:15px;"></i>
+          <span>ตั้งค่าเชื่อมต่อ Google Sheet</span>
+        </button>
+        <a id="link-open-sheet" href="https://docs.google.com/spreadsheets/d/1Ot_b5Tqk7sNMO6TokU6C7UMmC4Pen26rPsSfD3oEez0/edit" target="_blank" rel="noopener" class="sidebar-link-btn" style="background:transparent;border-color:rgba(255,255,255,0.2);color:rgba(255,255,255,0.85);">
+          <i data-lucide="external-link" style="width:15px;height:15px;"></i>
+          <span>เปิดไฟล์ Google Sheet</span>
+        </a>
+      </div>
+    </aside>
+
+    <!-- Main Area -->
+    <div class="main-area">
+      <!-- Topbar -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" id="btn-mobile-menu" class="mobile-menu-btn" aria-label="เปิดเมนู">
+            <i data-lucide="menu" style="width:20px;height:20px;"></i>
+          </button>
+          <div class="page-title-wrap">
+            <h1 id="topbar-title">แดชบอร์ดภาพรวมการลงพื้นที่เรือนจำ</h1>
+            <p id="topbar-subtitle">โครงการราชทัณฑ์ปันสุข ทำความ ดี เพื่อชาติ ศาสน์ กษัตริย์</p>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button type="button" id="btn-refresh-sync" class="btn btn-secondary btn-sm" title="ดึงข้อมูลล่าสุดจาก Google Sheet">
+            <i data-lucide="refresh-cw" style="width:15px;height:15px;"></i>
+            <span>ซิงค์ข้อมูล</span>
+          </button>
+          <button type="button" id="btn-quick-add" class="btn btn-gold btn-sm">
+            <i data-lucide="plus" style="width:16px;height:16px;"></i>
+            <span>เพิ่มทริปลงพื้นที่</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Main Content Container -->
+      <main class="content-container">
+
+        <!-- ================================================================
+             VIEW 1: DASHBOARD & THAILAND MAP
+             ================================================================ -->
+        <section id="view-dashboard" class="view-panel active">
+          <!-- Upcoming Trips Banner -->
+          <div id="upcoming-banner-slot"></div>
+
+          <!-- Data Hygiene Notice (auto-cleaned dates/leaders) -->
+          <div id="hygiene-notice-slot"></div>
+
+          <!-- KPI Cards -->
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-top">
+                <span class="kpi-label">ความครอบคลุมเรือนจำทั่วประเทศ</span>
+                <div class="kpi-icon-box"><i data-lucide="check-circle-2" style="width:20px;height:20px;"></i></div>
+              </div>
+              <div class="kpi-value">
+                <span id="kpi-coverage-pct">-</span>
+                <span class="kpi-unit" id="kpi-coverage-ratio">-</span>
+              </div>
+              <div class="progress-track"><div id="kpi-coverage-bar" class="progress-fill" style="width:0%"></div></div>
+              <div class="kpi-sub" style="margin-top:8px;">
+                <span id="kpi-unvisited-text">เหลือยังไม่ลง - แห่ง</span>
+                <a href="#" id="link-filter-unvisited" class="link-cell" style="font-size:12.5px;">ดูรายชื่อ →</a>
+              </div>
+            </div>
+
+            <div class="kpi-card emerald">
+              <div class="kpi-top">
+                <span class="kpi-label">จำนวนทริปและการลงพื้นที่รวม</span>
+                <div class="kpi-icon-box"><i data-lucide="map-pin" style="width:20px;height:20px;"></i></div>
+              </div>
+              <div class="kpi-value">
+                <span id="kpi-total-trips">-</span>
+                <span class="kpi-unit">ทริป</span>
+              </div>
+              <div class="kpi-sub">
+                <span id="kpi-total-visits">รวมลงพื้นที่ - ครั้ง</span>
+                <span id="kpi-repeat-text" class="badge badge-visited">ลงซ้ำ - แห่ง</span>
+              </div>
+            </div>
+
+            <div class="kpi-card amber">
+              <div class="kpi-top">
+                <span class="kpi-label">ความครอบคลุมรายจังหวัด</span>
+                <div class="kpi-icon-box"><i data-lucide="map" style="width:20px;height:20px;"></i></div>
+              </div>
+              <div class="kpi-value">
+                <span id="kpi-visited-provinces">-</span>
+                <span class="kpi-unit" id="kpi-total-provinces">/ 77 จังหวัด</span>
+              </div>
+              <div class="kpi-sub">
+                <span id="kpi-provinces-remaining">ยังไม่เคยลงพื้นที่ - จังหวัด</span>
+              </div>
+            </div>
+
+            <div class="kpi-card indigo">
+              <div class="kpi-top">
+                <span class="kpi-label">แผนลงพื้นที่ล่วงหน้า</span>
+                <div class="kpi-icon-box"><i data-lucide="calendar-days" style="width:20px;height:20px;"></i></div>
+              </div>
+              <div class="kpi-value">
+                <span id="kpi-upcoming-count">-</span>
+                <span class="kpi-unit">ทริป</span>
+              </div>
+              <div class="kpi-sub">
+                <span id="kpi-completed-text">ดำเนินการแล้ว - ทริป</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Primary Grid: Thailand Map + Zone Coverage -->
+          <div class="dashboard-main-grid">
+            <!-- Thailand 77-Province Interactive Map -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">
+                    <i data-lucide="globe-2" style="width:18px;height:18px;color:var(--royal-700);"></i>
+                    <span>แผนที่ประเทศไทยแสดงความครอบคลุม (77 จังหวัด)</span>
+                  </h2>
+                  <div class="card-subtitle">ชี้เพื่อดูรายชื่อเรือนจำในจังหวัด · คลิกเพื่อดูรายละเอียดและวางแผนลงพื้นที่</div>
+                </div>
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                  <div class="segmented-control" role="tablist">
+                    <button type="button" class="seg-btn active" data-map-mode="province">รายจังหวัด</button>
+                    <button type="button" class="seg-btn" data-map-mode="zone">รายเขต (1–10)</button>
+                  </div>
+                  <button type="button" id="btn-reset-map" class="btn btn-secondary btn-sm" title="รีเซ็ตมุมมองแผนที่">
+                    <i data-lucide="maximize-2" style="width:14px;height:14px;"></i>
+                  </button>
+                </div>
+              </div>
+              <div class="card-body" style="padding:10px 14px;">
+                <div id="chart-thailand-map" class="map-container"></div>
+              </div>
+              <div class="map-legend-strip">
+                <div class="legend-items">
+                  <span class="legend-item"><span class="legend-swatch" style="background:#0f766e;"></span>ครบ 100%</span>
+                  <span class="legend-item"><span class="legend-swatch" style="background:#4c2889;"></span>60% – 99%</span>
+                  <span class="legend-item"><span class="legend-swatch" style="background:#9b7ed9;"></span>1% – 59%</span>
+                  <span class="legend-item"><span class="legend-swatch" style="background:#e9e4f2;"></span>ยังไม่เคยลงพื้นที่ (0%)</span>
+                </div>
+                <span style="font-size:12px;color:var(--text-muted);">เลื่อนลูกกลิ้งเพื่อซูม · ลากเพื่อขยับแผนที่</span>
+              </div>
+            </div>
+
+            <!-- Zone 1-10 Coverage -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">
+                    <i data-lucide="bar-chart-3" style="width:18px;height:18px;color:var(--royal-700);"></i>
+                    <span>ความคืบหน้ารายเขตเรือนจำ (เขต 1–10)</span>
+                  </h2>
+                  <div class="card-subtitle">คลิกที่แท่งกราฟหรือกล่องเขตเพื่อดูรายชื่อเรือนจำในเขตนั้น</div>
+                </div>
+              </div>
+              <div class="card-body">
+                <div id="chart-zone-coverage" class="chart-container" style="height:280px;"></div>
+                <div id="zone-mini-grid" class="zone-summary-list"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Secondary Grid: Yearly Trend + Leader Breakdown -->
+          <div class="dashboard-secondary-grid">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">
+                    <i data-lucide="trending-up" style="width:18px;height:18px;color:var(--royal-700);"></i>
+                    <span>สถิติการลงพื้นที่รายปี (พ.ศ.)</span>
+                  </h2>
+                  <div class="card-subtitle">เปรียบเทียบจำนวนเรือนจำที่ลงพื้นที่ (ครั้ง) และจำนวนทริปในแต่ละปี</div>
+                </div>
+              </div>
+              <div class="card-body">
+                <div id="chart-yearly-trend" class="chart-container"></div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">
+                    <i data-lucide="users" style="width:18px;height:18px;color:var(--royal-700);"></i>
+                    <span>สัดส่วนตามผู้ลงพื้นที่หลัก</span>
+                  </h2>
+                  <div class="card-subtitle">รวมข้อมูลชื่อที่เว้นวรรคต่างกันให้เป็นมาตรฐานอัตโนมัติ</div>
+                </div>
+              </div>
+              <div class="card-body">
+                <div id="chart-leader-mission" class="chart-container"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Recent Trips Quick Table -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">
+                  <i data-lucide="history" style="width:18px;height:18px;color:var(--royal-700);"></i>
+                  <span>การลงพื้นที่ล่าสุด &amp; แผนล่วงหน้า</span>
+                </h2>
+                <div class="card-subtitle">แสดง 6 ทริปล่าสุด (จัดกลุ่มตาม Trip ID)</div>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-see-all-trips">ดูประวัติทั้งหมด →</button>
+            </div>
+            <div class="card-body" style="padding:0;">
+              <div class="table-wrap" style="border:0;border-radius:0 0 var(--radius-lg) var(--radius-lg);">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>วันที่ลงพื้นที่</th>
+                      <th>เรือนจำ/ทัณฑสถาน</th>
+                      <th>จังหวัด / เขต</th>
+                      <th>ผู้ลงพื้นที่หลัก</th>
+                      <th>ภารกิจที่ไป</th>
+                    </tr>
+                  </thead>
+                  <tbody id="dashboard-recent-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             VIEW 2: MULTI-PRISON TRIP ENTRY / EDIT FORM
+             ================================================================ -->
+        <section id="view-add-trip" class="view-panel">
+          <form id="trip-form" novalidate>
+            <input type="hidden" id="trip-edit-id" value="" />
+            <div class="form-grid">
+              <!-- Left Column: Trip Details -->
+              <div class="card">
+                <div class="card-header">
+                  <div>
+                    <h2 class="card-title" id="trip-form-heading">
+                      <i data-lucide="clipboard-plus" style="width:18px;height:18px;color:var(--royal-700);"></i>
+                      <span>ข้อมูลทริปลงพื้นที่ใหม่</span>
+                    </h2>
+                    <div class="card-subtitle">กรอกข้อมูลหลัก 1 ครั้ง แล้วเลือกได้หลายเรือนจำในทริปเดียวกัน</div>
+                  </div>
+                  <button type="button" id="btn-cancel-edit-trip" class="btn btn-ghost btn-sm" style="display:none;">ยกเลิกการแก้ไข</button>
+                </div>
+                <div class="card-body">
+                  <!-- Visit Date -->
+                  <div class="field-group">
+                    <label class="field-label" for="input-trip-date">
+                      <span>วันที่ลงพื้นที่ <span class="field-required">*</span></span>
+                      <button type="button" id="btn-set-today" class="btn btn-ghost btn-sm" style="padding:2px 8px;font-size:12px;">ใช้วันนี้</button>
+                    </label>
+                    <input type="date" id="input-trip-date" class="input" required />
+                    <div id="thai-date-display" class="thai-date-preview">
+                      <i data-lucide="calendar" style="width:14px;height:14px;"></i>
+                      <span>กรุณาเลือกวันที่</span>
+                    </div>
+                    <div class="field-hint">ระบบบันทึกวันที่เป็นมาตรฐาน ค.ศ. อัตโนมัติ (ป้องกันปัญหา พ.ศ. 2569 ใน Google Sheet)</div>
+                  </div>
+
+                  <!-- Leader Dropdown -->
+                  <div class="field-group">
+                    <label class="field-label" for="select-trip-leader">
+                      <span>ผู้ลงพื้นที่หลัก <span class="field-required">*</span></span>
+                    </label>
+                    <select id="select-trip-leader" class="select" required></select>
+                    <input type="text" id="input-trip-leader-custom" class="input" placeholder="ระบุชื่อ-ตำแหน่งผู้ลงพื้นที่หลักท่านใหม่..." style="display:none;margin-top:8px;" />
+                    <div class="field-hint">เมื่อเลือกผู้ลงพื้นที่ ระบบจะเลือกภารกิจเริ่มต้นที่ตรงกันให้อัตโนมัติ</div>
+                  </div>
+
+                  <!-- Mission Dropdown -->
+                  <div class="field-group">
+                    <label class="field-label" for="select-trip-mission">
+                      <span>ภารกิจที่ไป <span class="field-required">*</span></span>
+                    </label>
+                    <select id="select-trip-mission" class="select" required></select>
+                    <input type="text" id="input-trip-mission-custom" class="input" placeholder="ระบุชื่อภารกิจเพิ่มเติม..." style="display:none;margin-top:8px;" />
+                  </div>
+
+                  <!-- Notes -->
+                  <div class="field-group">
+                    <label class="field-label" for="input-trip-note">
+                      <span>หมายเหตุเพิ่มเติม (ถ้ามี)</span>
+                    </label>
+                    <textarea id="input-trip-note" class="textarea" placeholder="เช่น สรุปประเด็นสำคัญ, การมอบอุปกรณ์ทางการแพทย์, คณะผู้ติดตาม..."></textarea>
+                  </div>
+
+                  <!-- Trip ID Preview & Submit -->
+                  <div style="background:var(--bg-subtle);border:1px solid var(--border-color);border-radius:11px;padding:12px 14px;margin-bottom:16px;font-size:13.5px;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;">
+                      <span style="color:var(--text-muted);">รหัสทริป (Trip ID):</span>
+                      <strong id="preview-trip-id" style="font-family:monospace;color:var(--royal-800);">สร้างอัตโนมัติเมื่อบันทึก</strong>
+                    </div>
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px;">
+                      <span style="color:var(--text-muted);">จำนวนแถวที่จะบันทึกลงชีต:</span>
+                      <strong id="preview-row-count" style="color:var(--royal-900);">0 แถว (0 เรือนจำ)</strong>
+                    </div>
+                  </div>
+
+                  <div style="display:flex;gap:10px;">
+                    <button type="submit" id="btn-submit-trip" class="btn btn-primary" style="flex:1;">
+                      <i data-lucide="save" style="width:17px;height:17px;"></i>
+                      <span>บันทึกการลงพื้นที่</span>
+                    </button>
+                    <button type="button" id="btn-reset-trip-form" class="btn btn-secondary">ล้างฟอร์ม</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Right Column: Multi-Prison Picker -->
+              <div class="card">
+                <div class="card-header">
+                  <div>
+                    <h2 class="card-title">
+                      <i data-lucide="building-2" style="width:18px;height:18px;color:var(--royal-700);"></i>
+                      <span>เลือกเรือนจำ/ทัณฑสถานที่ลงพื้นที่ (เลือกได้หลายแห่ง)</span>
+                    </h2>
+                    <div class="card-subtitle">จังหวัด เขตเรือนจำ และโรงพยาบาลแม่ข่ายจะถูกเติมให้อัตโนมัติจากฐานข้อมูล Master</div>
+                  </div>
+                </div>
+                <div class="card-body">
+                  <!-- Cascading Dropdown Filters -->
+                  <div class="picker-filters">
+                    <input type="search" id="picker-search" class="input" placeholder="พิมพ์ค้นหาชื่อเรือนจำ / จังหวัด / รพ.แม่ข่าย..." />
+                    <select id="picker-zone" class="select">
+                      <option value="">ทุกเขตเรือนจำ (1–10)</option>
+                    </select>
+                    <select id="picker-province" class="select">
+                      <option value="">ทุกจังหวัด (77 จังหวัด)</option>
+                    </select>
+                  </div>
+
+                  <div class="picker-toolbar">
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                      <button type="button" id="btn-picker-unvisited" class="toggle-chip">
+                        <i data-lucide="sparkles" style="width:14px;height:14px;"></i>
+                        <span>เฉพาะที่ยังไม่เคยลงพื้นที่</span>
+                      </button>
+                      <select id="picker-type" class="select" style="width:auto;padding:6px 10px;font-size:13px;">
+                        <option value="">ทุกประเภทเรือนจำ</option>
+                      </select>
+                    </div>
+                    <span id="picker-result-count" style="font-size:13px;color:var(--text-muted);">แสดง 0 แห่ง</span>
+                  </div>
+
+                  <!-- Clickable Prison Grid -->
+                  <div id="prison-picker-list" class="prison-picker-list"></div>
+
+                  <!-- Selected Prisons Tray -->
+                  <div class="selected-tray">
+                    <div class="selected-tray-header">
+                      <strong style="font-family:var(--font-heading);font-size:14.5px;color:var(--royal-900);">
+                        รายการเรือนจำที่เลือกในทริปนี้ (<span id="selected-count-badge">0</span> แห่ง)
+                      </strong>
+                      <button type="button" id="btn-clear-selected-prisons" class="btn btn-ghost btn-sm" style="color:var(--rose-700);">ล้างที่เลือกทั้งหมด</button>
+                    </div>
+                    <div id="selected-tray-list" class="selected-tray-list"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </form>
+        </section>
+
+        <!-- ================================================================
+             VIEW 3: TRIP HISTORY & LOG
+             ================================================================ -->
+        <section id="view-trips" class="view-panel">
+          <div class="filter-bar">
+            <input type="search" id="trips-search" class="input" placeholder="ค้นหา Trip ID, ชื่อเรือนจำ, จังหวัด, รพ.แม่ข่าย, หมายเหตุ..." />
+            <select id="trips-filter-year" class="select"><option value="">ทุกปี พ.ศ.</option></select>
+            <select id="trips-filter-zone" class="select"><option value="">ทุกเขต (1–10)</option></select>
+            <select id="trips-filter-leader" class="select"><option value="">ผู้ลงพื้นที่หลักทั้งหมด</option></select>
+            <select id="trips-filter-mission" class="select"><option value="">ภารกิจทั้งหมด</option></select>
+            <div class="segmented-control">
+              <button type="button" class="seg-btn active" data-trips-mode="cards">การ์ดตามทริป</button>
+              <button type="button" class="seg-btn" data-trips-mode="table">ตารางรายแถว</button>
+            </div>
+          </div>
+
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px;">
+            <span id="trips-count-summary" style="font-size:14px;color:var(--text-secondary);font-weight:500;">แสดง 0 ทริป</span>
+            <button type="button" id="btn-export-trips-csv" class="btn btn-secondary btn-sm">
+              <i data-lucide="download" style="width:14px;height:14px;"></i>
+              <span>ส่งออกรายการที่กรอง (CSV)</span>
+            </button>
+          </div>
+
+          <div id="trips-cards-container" class="trip-cards-list"></div>
+          <div id="trips-table-container" class="table-wrap" style="display:none;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Trip ID</th>
+                  <th>วันที่ลงพื้นที่</th>
+                  <th>เรือนจำ/ทัณฑสถาน</th>
+                  <th>จังหวัด</th>
+                  <th>เขต</th>
+                  <th>โรงพยาบาลแม่ข่าย</th>
+                  <th>ผู้ลงพื้นที่หลัก</th>
+                  <th>ภารกิจที่ไป</th>
+                  <th>จัดการ</th>
+                </tr>
+              </thead>
+              <tbody id="trips-table-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             VIEW 4: PRISON DIRECTORY & MASTER MANAGEMENT (142 PRISONS)
+             ================================================================ -->
+        <section id="view-prisons" class="view-panel">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px;">
+            <div class="pill-tabs" style="margin-bottom:0;" id="prison-status-pills">
+              <button type="button" class="pill-tab active" data-status="all">ทั้งหมด <span class="pill-count" id="pill-all">0</span></button>
+              <button type="button" class="pill-tab" data-status="visited">ลงพื้นที่แล้ว <span class="pill-count" id="pill-visited">0</span></button>
+              <button type="button" class="pill-tab" data-status="unvisited">ยังไม่เคยลงพื้นที่ <span class="pill-count" id="pill-unvisited">0</span></button>
+              <button type="button" class="pill-tab" data-status="repeat">ลงซ้ำมากกว่า 1 ครั้ง <span class="pill-count" id="pill-repeat">0</span></button>
+            </div>
+            <button type="button" id="btn-add-master-prison" class="btn btn-primary btn-sm">
+              <i data-lucide="plus" style="width:15px;height:15px;"></i>
+              <span>เพิ่มเรือนจำใหม่ (Master)</span>
+            </button>
+          </div>
+
+          <div class="filter-bar">
+            <input type="search" id="prisons-search" class="input" placeholder="ค้นหาชื่อเรือนจำ, จังหวัด, โรงพยาบาลแม่ข่าย..." />
+            <select id="prisons-filter-zone" class="select"><option value="">ทุกเขต (1–10)</option></select>
+            <select id="prisons-filter-province" class="select"><option value="">ทุกจังหวัด (77 จังหวัด)</option></select>
+            <select id="prisons-filter-type" class="select"><option value="">ทุกประเภทเรือนจำ</option></select>
+            <button type="button" id="btn-reset-prison-filters" class="btn btn-ghost btn-sm">ล้างตัวกรอง</button>
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>ชื่อเรือนจำ/ทัณฑสถาน</th>
+                  <th>ประเภท</th>
+                  <th>จังหวัด</th>
+                  <th>เขต</th>
+                  <th>โรงพยาบาลแม่ข่าย</th>
+                  <th>สถานะ</th>
+                  <th>ลงล่าสุด</th>
+                  <th style="text-align:right;">จัดการ</th>
+                </tr>
+              </thead>
+              <tbody id="prisons-directory-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             VIEW 5: EXECUTIVE REPORT & EXPORT
+             ================================================================ -->
+        <section id="view-report" class="view-panel">
+          <div class="report-toolbar">
+            <div>
+              <h2 style="font-size:18px;color:var(--royal-900);">รายงานสรุปสำหรับผู้บริหาร &amp; ส่งออกข้อมูล</h2>
+              <p style="margin:2px 0 0;font-size:13.5px;color:var(--text-muted);">พร้อมพิมพ์เป็นเอกสาร PDF ขนาด A4 หรือส่งออกไฟล์ Excel ครบทั้ง 3 แท็บสรุป</p>
+            </div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;">
+              <button type="button" id="btn-export-xlsx" class="btn btn-primary">
+                <i data-lucide="file-spreadsheet" style="width:16px;height:16px;"></i>
+                <span>ส่งออก Excel (.xlsx)</span>
+              </button>
+              <button type="button" id="btn-export-csv-all" class="btn btn-secondary">
+                <i data-lucide="file-text" style="width:16px;height:16px;"></i>
+                <span>ส่งออก CSV (UTF-8)</span>
+              </button>
+              <button type="button" id="btn-print-pdf" class="btn btn-gold">
+                <i data-lucide="printer" style="width:16px;height:16px;"></i>
+                <span>พิมพ์ / บันทึกเป็น PDF</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="executive-report-paper" class="report-paper"></div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <!-- ================================================================
+       NATIVE DIALOGS (Modals)
+       ================================================================ -->
+
+  <!-- 1. Prison Detail / History Dialog -->
+  <dialog id="dialog-prison-detail" class="app-dialog dialog-lg">
+    <div class="dialog-header">
+      <h3 id="detail-prison-title">รายละเอียดเรือนจำ</h3>
+      <button type="button" class="dialog-close" data-close-dialog aria-label="ปิด">
+        <i data-lucide="x" style="width:18px;height:18px;"></i>
+      </button>
+    </div>
+    <div id="detail-prison-body" class="dialog-body"></div>
+    <div class="dialog-footer">
+      <button type="button" class="btn btn-secondary" data-close-dialog>ปิดหน้าต่าง</button>
+      <button type="button" id="btn-detail-create-trip" class="btn btn-gold">
+        <i data-lucide="plus-circle" style="width:16px;height:16px;"></i>
+        <span>บันทึกทริปลงพื้นที่เรือนจำนี้</span>
+      </button>
+    </div>
+  </dialog>
+
+  <!-- 2. Province Detail Dialog (from Thailand Map click) -->
+  <dialog id="dialog-province-detail" class="app-dialog dialog-lg">
+    <div class="dialog-header">
+      <h3 id="detail-province-title">ข้อมูลเรือนจำรายจังหวัด</h3>
+      <button type="button" class="dialog-close" data-close-dialog aria-label="ปิด">
+        <i data-lucide="x" style="width:18px;height:18px;"></i>
+      </button>
+    </div>
+    <div id="detail-province-body" class="dialog-body"></div>
+    <div class="dialog-footer">
+      <button type="button" class="btn btn-secondary" data-close-dialog>ปิด</button>
+      <button type="button" id="btn-province-open-dir" class="btn btn-primary">เปิดในหน้าข้อมูลเรือนจำ</button>
+    </div>
+  </dialog>
+
+  <!-- 3. Master Prison Add/Edit Dialog -->
+  <dialog id="dialog-master-prison" class="app-dialog">
+    <form id="master-prison-form">
+      <input type="hidden" id="mp-original-name" value="" />
+      <div class="dialog-header">
+        <h3 id="mp-dialog-title">เพิ่มเรือนจำใหม่</h3>
+        <button type="button" class="dialog-close" data-close-dialog aria-label="ปิด">
+          <i data-lucide="x" style="width:18px;height:18px;"></i>
+        </button>
+      </div>
+      <div class="dialog-body">
+        <div class="field-group">
+          <label class="field-label" for="mp-name">ชื่อเรือนจำ/ทัณฑสถาน <span class="field-required">*</span></label>
+          <input type="text" id="mp-name" class="input" required placeholder="เช่น เรือนจำจังหวัด..." />
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+          <div class="field-group">
+            <label class="field-label" for="mp-type">ประเภทเรือนจำ <span class="field-required">*</span></label>
+            <input type="text" id="mp-type" class="input" list="datalist-prison-types" required placeholder="เช่น เรือนจำจังหวัด" />
+            <datalist id="datalist-prison-types"></datalist>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="mp-zone">เขตเรือนจำ (1–10) <span class="field-required">*</span></label>
+            <select id="mp-zone" class="select" required>
+              <option value="1">เขต 1</option><option value="2">เขต 2</option>
+              <option value="3">เขต 3</option><option value="4">เขต 4</option>
+              <option value="5">เขต 5</option><option value="6">เขต 6</option>
+              <option value="7">เขต 7</option><option value="8">เขต 8</option>
+              <option value="9">เขต 9</option><option value="10">เขต 10</option>
+            </select>
+          </div>
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="mp-province">จังหวัด <span class="field-required">*</span></label>
+          <input type="text" id="mp-province" class="input" list="datalist-provinces" required placeholder="เช่น เชียงใหม่" />
+          <datalist id="datalist-provinces"></datalist>
+        </div>
+        <div class="field-group" style="margin-bottom:0;">
+          <label class="field-label" for="mp-hospital">โรงพยาบาลแม่ข่าย <span class="field-required">*</span></label>
+          <input type="text" id="mp-hospital" class="input" required placeholder="เช่น โรงพยาบาลนครพิงค์ (หรือ ไม่มี)" />
+        </div>
+      </div>
+      <div class="dialog-footer">
+        <button type="button" class="btn btn-secondary" data-close-dialog>ยกเลิก</button>
+        <button type="submit" class="btn btn-primary">บันทึกข้อมูล Master</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 4. Google Sheets Sync & Settings Dialog -->
+  <dialog id="dialog-settings" class="app-dialog dialog-lg">
+    <div class="dialog-header">
+      <h3>ตั้งค่าการเชื่อมต่อ Google Sheets (Real-time Read/Write)</h3>
+      <button type="button" class="dialog-close" data-close-dialog aria-label="ปิด">
+        <i data-lucide="x" style="width:18px;height:18px;"></i>
+      </button>
+    </div>
+    <div class="dialog-body">
+      <div style="background:var(--royal-50);border:1px solid var(--border-color);border-radius:12px;padding:14px 16px;margin-bottom:16px;">
+        <div style="font-family:var(--font-heading);font-weight:600;color:var(--royal-900);margin-bottom:4px;">สถานะปัจจุบัน</div>
+        <div id="settings-mode-desc" style="font-size:14px;color:var(--text-secondary);"></div>
+      </div>
+
+      <div class="field-group">
+        <label class="field-label" for="input-gas-url">Google Apps Script Web App URL (สำหรับอ่าน-เขียนแบบ Real-time)</label>
+        <input type="url" id="input-gas-url" class="input" placeholder="https://script.google.com/macros/s/AKfycb.../exec" />
+        <div class="field-hint">หากยังไม่วาง URL เว็บจะดึงข้อมูลอ่านแบบ Real-time จาก Google Sheet โดยตรง และให้ทดลองกรอก/แก้ไขในเครื่อง (Local Preview) ได้ทันที</div>
+      </div>
+
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px;">
+        <button type="button" id="btn-test-gas" class="btn btn-secondary btn-sm">ทดสอบการเชื่อมต่อ</button>
+        <button type="button" id="btn-save-gas" class="btn btn-primary btn-sm">บันทึก URL และซิงค์ทันที</button>
+        <button type="button" id="btn-clear-local-edits" class="btn btn-danger-outline btn-sm">ล้างข้อมูลทดลองและดึงจากชีตใหม่</button>
+      </div>
+
+      <div style="border-top:1px solid var(--border-color);padding-top:16px;margin-bottom:16px;">
+        <h4 style="font-size:15px;color:var(--royal-900);margin-bottom:8px;">ขั้นตอนเปิดใช้งาน Real-time Write (ใช้เวลา 2 นาที)</h4>
+        <ol style="margin:0;padding-left:20px;font-size:14px;color:var(--text-secondary);line-height:1.7;">
+          <li>เปิดไฟล์ Google Sheet ของคุณ แล้วไปที่เมนู <strong>ส่วนขยาย (Extensions) &gt; Apps Script</strong></li>
+          <li>นำโค้ดจากไฟล์ <code>google-apps-script/Code.gs</code> ในโฟลเดอร์โปรเจกต์ไปวางแทนที่ทั้งหมดแล้วกดบันทึก</li>
+          <li>กดปุ่ม <strong>ทำให้ใช้งานได้ (Deploy) &gt; รายการการทำให้ใช้งานได้ใหม่ (New deployment)</strong></li>
+          <li>เลือกประเภท <strong>เว็บแอป (Web app)</strong> · Execute as: <strong>ฉัน (Me)</strong> · Who has access: <strong>ทุกคน (Anyone)</strong></li>
+          <li>คัดลอก <strong>Web app URL</strong> ที่ได้มาวางในช่องด้านบนแล้วกดบันทึก</li>
+        </ol>
+      </div>
+
+      <div id="settings-hygiene-box" style="background:var(--gold-50);border:1px solid var(--gold-400);border-radius:12px;padding:14px 16px;">
+        <div style="font-family:var(--font-heading);font-weight:600;color:#785311;margin-bottom:4px;">การปรับมาตรฐานข้อมูลเก่าใน Google Sheet</div>
+        <div id="settings-hygiene-desc" style="font-size:13.5px;color:#6b4b0e;margin-bottom:10px;"></div>
+        <button type="button" id="btn-normalize-sheet" class="btn btn-gold btn-sm">ปรับมาตรฐานวันที่ พ.ศ. &amp; ชื่อผู้ลงพื้นที่ใน Google Sheet ทันที</button>
+      </div>
+    </div>
+    <div class="dialog-footer">
+      <button type="button" class="btn btn-secondary" data-close-dialog>ปิดหน้าต่าง</button>
+    </div>
+  </dialog>
+
+  <!-- 5. Confirmation Dialog -->
+  <dialog id="dialog-confirm" class="app-dialog" style="max-width:440px;">
+    <div class="dialog-header">
+      <h3 id="confirm-title">ยืนยันการดำเนินการ</h3>
+      <button type="button" class="dialog-close" data-close-dialog aria-label="ปิด">
+        <i data-lucide="x" style="width:18px;height:18px;"></i>
+      </button>
+    </div>
+    <div id="confirm-message" class="dialog-body" style="font-size:15px;"></div>
+    <div class="dialog-footer">
+      <button type="button" class="btn btn-secondary" data-close-dialog>ยกเลิก</button>
+      <button type="button" id="btn-confirm-ok" class="btn btn-danger">ยืนยัน</button>
+    </div>
+  </dialog>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+</body>
+</html>
