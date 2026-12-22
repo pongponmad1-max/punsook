@@ -1,24 +1,63 @@
 /**
  * ระบบบันทึกและแสดงผลข้อมูลการลงพื้นที่เรือนจำ โครงการราชทัณฑ์ปันสุขฯ
- * Google Apps Script Backend API (Real-time Read/Write Bridge)
+ * Google Apps Script Backend API (Real-time Read/Write Bridge + Admin Passcode Auth)
  *
- * วิธีติดตั้ง:
- * 1. เปิดไฟล์ Google Sheet: https://docs.google.com/spreadsheets/d/1Ot_b5Tqk7sNMO6TokU6C7UMmC4Pen26rPsSfD3oEez0/edit
- * 2. เมนู ส่วนขยาย (Extensions) > Apps Script
- * 3. ลบโค้ดเดิมแล้ววางโค้ดทั้งหมดนี้ลงไป จากนั้นกด บันทึก (Ctrl+S)
- * 4. กดปุ่ม ทำให้ใช้งานได้ (Deploy) > รายการการทำให้ใช้งานได้ใหม่ (New deployment)
- * 5. เลือกประเภท: เว็บแอป (Web app)
- *    - ดำเนินการในฐานะ (Execute as): ฉัน (Me)
- *    - ผู้มีสิทธิ์เข้าถึง (Who has access): ทุกคน (Anyone)
- * 6. กด "ทำให้ใช้งานได้" และคัดลอก Web App URL ไปวางในหน้า "ตั้งค่าการเชื่อมต่อ" ของเว็บไซต์
+ * วิธีติดตั้งและอัปเดต:
+ * 1. เปิดไฟล์ Google Sheet > เมนู ส่วนขยาย (Extensions) > Apps Script
+ * 2. วางโค้ดทั้งหมดนี้แทนที่โค้ดเดิม แล้วกด บันทึก (Ctrl+S)
+ * 3. ตั้งค่ารหัสผ่านเจ้าหน้าที่ (ปลอดภัย ไม่เก็บรหัสในโค้ด):
+ *    - ไปที่เมนูรูปเฟือง การตั้งค่าโปรเจกต์ (Project Settings) ด้านซ้าย
+ *    - เลื่อนลงมาที่ พร็อพเพอร์ตี้สคริปต์ (Script Properties) > กด เพิ่มพร็อพเพอร์ตี้สคริปต์
+ *    - พร็อพเพอร์ตี้ (Property): ADMIN_PASSCODE
+ *    - ค่า (Value): <รหัสผ่านเจ้าหน้าที่ที่ต้องการตั้ง>  แล้วกด บันทึกพร็อพเพอร์ตี้สคริปต์
+ * 4. กด Deploy:
+ *    - ครั้งแรก: Deploy > New deployment > Web app (Execute as: Me, Who has access: Anyone)
+ *    - อัปเดตครั้งถัดไป (ใช้ URL เดิม): Deploy > Manage deployments > รูปดินสอ (Edit) > Version: New version > Deploy
  */
 
 const SHEET_PRISONS = 'ข้อมูลเรือนจำ';
 const SHEET_VISITS = 'ข้อมูลลงพื้นที่';
 const TIMEZONE = 'Asia/Bangkok';
+const ADMIN_PASSCODE_PROP = 'ADMIN_PASSCODE';
 
 function getSpreadsheet_() {
   return SpreadsheetApp.getActiveSpreadsheet();
+}
+
+function getConfiguredPasscode_() {
+  const val = PropertiesService.getScriptProperties().getProperty(ADMIN_PASSCODE_PROP);
+  return String(val || '').trim();
+}
+
+function safeEqual_(a, b) {
+  const s1 = String(a || '');
+  const s2 = String(b || '');
+  let diff = s1.length ^ s2.length;
+  const maxLen = Math.max(s1.length, s2.length);
+  for (let i = 0; i < maxLen; i++) {
+    diff |= (s1.charCodeAt(i) || 0) ^ (s2.charCodeAt(i) || 0);
+  }
+  return diff === 0 && s1.length > 0;
+}
+
+function requireAdminAuth_(body) {
+  const configured = getConfiguredPasscode_();
+  if (!configured) {
+    return {
+      ok: false,
+      authError: true,
+      error: 'ยังไม่ได้ตั้งค่ารหัสผ่านเจ้าหน้าที่ (ADMIN_PASSCODE) ใน Script Properties ของ Apps Script'
+    };
+  }
+  const provided = String((body && body.passcode) || '').trim();
+  if (!provided || !safeEqual_(provided, configured)) {
+    return {
+      ok: false,
+      authError: true,
+      error: 'รหัสผ่านเจ้าหน้าที่ไม่ถูกต้อง หรือยังไม่ได้เข้าสู่ระบบ'
+    };
+  }
+  return null;
 }
 
 function jsonOutput_(payload) {
@@ -34,6 +73,7 @@ function doGet(e) {
       return jsonOutput_({
         ok: true,
         title: getSpreadsheet_().getName(),
+        authConfigured: Boolean(getConfiguredPasscode_()),
         serverTime: Utilities.formatDate(new Date(), TIMEZONE, 'yyyy-MM-dd HH:mm:ss')
       });
     }
@@ -54,11 +94,28 @@ function doPost(e) {
     const body = JSON.parse(raw);
     const action = body.action || '';
 
+    // 1. Read-only action (ไม่ต้องใช้รหัสผ่าน)
+    if (action === 'getAll') {
+      return jsonOutput_(getAllData_());
+    }
+
+    // 2. Verify staff passcode action
+    if (action === 'verifyAuth') {
+      const authFail = requireAdminAuth_(body);
+      if (authFail) return jsonOutput_(authFail);
+      return jsonOutput_({
+        ok: true,
+        authenticated: true,
+        message: 'ยืนยันสิทธิ์เจ้าหน้าที่เรียบร้อยแล้ว'
+      });
+    }
+
+    // 3. Mutating actions: บังคับตรวจสอบรหัสผ่านเจ้าหน้าที่ฝั่ง Server ทุกคำสั่ง
+    const authFail = requireAdminAuth_(body);
+    if (authFail) return jsonOutput_(authFail);
+
     let result;
     switch (action) {
-      case 'getAll':
-        result = getAllData_();
-        break;
       case 'addTrip':
         result = addTrip_(body.payload || {});
         break;

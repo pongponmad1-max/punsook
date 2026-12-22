@@ -45,6 +45,7 @@
     pickerUnvisitedOnly: false,
     selectedPrisons: new Set(),
     confirmCallback: null,
+    pendingAdminAction: null,
     activeDetailPrison: null,
     activeDetailProvince: null
   };
@@ -86,8 +87,62 @@
     $('dialog-confirm').showModal();
   }
 
+  // ---------- Admin Auth UI Helpers ----------
+  function updateAuthUI() {
+    const isAdmin = DS.isAdmin();
+    document.body.classList.toggle('is-admin', isAdmin);
+    const meta = $('sidebar-auth-meta');
+    if (meta) {
+      meta.textContent = isAdmin ? 'สิทธิ์เจ้าหน้าที่ (แก้ไขข้อมูลได้)' : 'โหมดดูข้อมูล (อ่านอย่างเดียว)';
+      meta.style.color = isAdmin ? '#6ee7b7' : 'var(--gold-400)';
+    }
+    const lockBadge = $('nav-badge-add-lock');
+    if (lockBadge) {
+      lockBadge.textContent = isAdmin ? 'ปลดล็อก' : 'เจ้าหน้าที่';
+    }
+    refreshIcons();
+  }
+
+  function openAdminLoginDialog(errorMessage, pendingAction) {
+    ui.pendingAdminAction = typeof pendingAction === 'function' ? pendingAction : null;
+    const errBox = $('admin-login-error');
+    if (errorMessage) {
+      errBox.textContent = errorMessage;
+      errBox.classList.add('visible');
+    } else {
+      errBox.textContent = '';
+      errBox.classList.remove('visible');
+    }
+    $('input-admin-passcode').value = '';
+    $('input-admin-passcode').type = 'password';
+    $('dialog-admin-login').showModal();
+    setTimeout(() => $('input-admin-passcode').focus(), 40);
+  }
+
+  function requireAdmin(actionFn) {
+    if (DS.isAdmin()) {
+      actionFn();
+      return;
+    }
+    openAdminLoginDialog('', actionFn);
+  }
+
+  function handleAuthFailure(err, fallbackMsg) {
+    if (err && err.authError) {
+      updateAuthUI();
+      if (ui.activeView === 'add-trip') switchView('dashboard');
+      openAdminLoginDialog(err.message || 'สิทธิ์เจ้าหน้าที่หมดอายุ กรุณาเข้าสู่ระบบใหม่');
+      return;
+    }
+    showToast((fallbackMsg ? fallbackMsg + ': ' : '') + (err && err.message ? err.message : 'เกิดข้อผิดพลาด'), 'error');
+  }
+
   // ---------- Navigation ----------
   function switchView(viewName) {
+    if (viewName === 'add-trip' && !DS.isAdmin()) {
+      requireAdmin(() => switchView('add-trip'));
+      return;
+    }
     ui.activeView = viewName;
     document.querySelectorAll('.view-panel').forEach((p) => p.classList.remove('active'));
     const target = $(`view-${viewName}`);
@@ -293,7 +348,7 @@
           <div>
             <strong>ปรับมาตรฐานการแสดงผลอัตโนมัติ:</strong> ระบบตรวจพบข้อมูลเก่าใน Google Sheet (${parts.join(' และ ')}) และได้แปลงให้แสดงผลอย่างถูกต้องแล้ว
           </div>
-          <button type="button" class="btn btn-secondary btn-sm" id="btn-hygiene-settings">จัดการในตั้งค่า</button>
+          <button type="button" class="btn btn-secondary btn-sm admin-only" id="btn-hygiene-settings">จัดการในตั้งค่า</button>
         </div>
       `;
       $('btn-hygiene-settings').addEventListener('click', openSettingsDialog);
@@ -602,7 +657,7 @@
 
           ${t.note ? `<div style="font-size:13px;color:var(--text-secondary);background:var(--gold-50);padding:8px 10px;border-radius:8px;"><strong>หมายเหตุ:</strong> ${esc(t.note)}</div>` : ''}
 
-          <div class="trip-card-actions">
+          <div class="trip-card-actions admin-only">
             <button type="button" class="btn btn-secondary btn-sm" data-edit-trip="${esc(t.tripId)}">
               <i data-lucide="edit-2" style="width:14px;height:14px;"></i>
               <span>แก้ไข</span>
@@ -641,7 +696,7 @@
           <td>${esc(v.hospital || '-')}</td>
           <td>${esc(v.leader)}</td>
           <td>${esc(v.mission)}</td>
-          <td style="white-space:nowrap;">
+          <td class="admin-only" style="white-space:nowrap;">
             <button type="button" class="btn btn-secondary btn-sm" data-edit-trip="${esc(v.tripId)}">แก้ไข</button>
             <button type="button" class="btn btn-danger-outline btn-sm" data-delete-trip="${esc(v.tripId)}">ลบ</button>
           </td>
@@ -657,24 +712,26 @@
 
   function bindTripRowActions(container) {
     container.querySelectorAll('[data-edit-trip]').forEach((btn) => {
-      btn.addEventListener('click', () => loadTripIntoForm(btn.dataset.editTrip));
+      btn.addEventListener('click', () => requireAdmin(() => loadTripIntoForm(btn.dataset.editTrip)));
     });
     container.querySelectorAll('[data-delete-trip]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const tripId = btn.dataset.deleteTrip;
-        openConfirm(
-          'ยืนยันการลบทริปลงพื้นที่',
-          `ต้องการลบทริป "${tripId}" และรายการเรือนจำทั้งหมดในทริปนี้ออกจากระบบใช่หรือไม่?`,
-          async () => {
-            try {
-              const res = await DS.deleteTrip(tripId);
-              showToast(res.message, 'success');
-              renderAll();
-            } catch (err) {
-              showToast(err.message || 'ลบข้อมูลไม่สำเร็จ', 'error');
+        requireAdmin(() => {
+          openConfirm(
+            'ยืนยันการลบทริปลงพื้นที่',
+            `ต้องการลบทริป "${tripId}" และรายการเรือนจำทั้งหมดในทริปนี้ออกจากระบบใช่หรือไม่?`,
+            async () => {
+              try {
+                const res = await DS.deleteTrip(tripId);
+                showToast(res.message, 'success');
+                renderAll();
+              } catch (err) {
+                handleAuthFailure(err, 'ลบข้อมูลไม่สำเร็จ');
+              }
             }
-          }
-        );
+          );
+        });
       });
     });
   }
@@ -730,7 +787,7 @@
             : `<span class="badge badge-unvisited">ยังไม่เคยลง</span>`}
         </td>
         <td style="white-space:nowrap;">${p.lastVisitIso ? DS.formatThaiDate(p.lastVisitIso) : '-'}</td>
-        <td style="text-align:right;white-space:nowrap;">
+        <td class="admin-only" style="text-align:right;white-space:nowrap;">
           <button type="button" class="btn btn-secondary btn-sm" data-edit-master="${esc(p.name)}">แก้ไข</button>
           <button type="button" class="btn btn-danger-outline btn-sm" data-delete-master="${esc(p.name)}" ${p.visitCount > 0 ? 'title="มีประวัติลงพื้นที่แล้ว"' : ''}>ลบ</button>
         </td>
@@ -740,24 +797,26 @@
     bindPrisonDetailLinks(tbody);
 
     tbody.querySelectorAll('[data-edit-master]').forEach((btn) => {
-      btn.addEventListener('click', () => openMasterPrisonDialog(btn.dataset.editMaster));
+      btn.addEventListener('click', () => requireAdmin(() => openMasterPrisonDialog(btn.dataset.editMaster)));
     });
     tbody.querySelectorAll('[data-delete-master]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const name = btn.dataset.deleteMaster;
-        openConfirm(
-          'ยืนยันการลบข้อมูลเรือนจำ (Master)',
-          `ต้องการลบ "${name}" ออกจากฐานข้อมูลเรือนจำใช่หรือไม่?`,
-          async () => {
-            try {
-              const res = await DS.deletePrison(name);
-              showToast(res.message, 'success');
-              renderAll();
-            } catch (err) {
-              showToast(err.message || 'ไม่สามารถลบได้', 'error');
+        requireAdmin(() => {
+          openConfirm(
+            'ยืนยันการลบข้อมูลเรือนจำ (Master)',
+            `ต้องการลบ "${name}" ออกจากฐานข้อมูลเรือนจำใช่หรือไม่?`,
+            async () => {
+              try {
+                const res = await DS.deletePrison(name);
+                showToast(res.message, 'success');
+                renderAll();
+              } catch (err) {
+                handleAuthFailure(err, 'ไม่สามารถลบได้');
+              }
             }
-          }
-        );
+          );
+        });
       });
     });
   }
@@ -903,6 +962,7 @@
 
   // ---------- Render Everything ----------
   function renderAll() {
+    updateAuthUI();
     renderSyncStatus();
     populateDropdowns();
     renderDashboard();
@@ -922,8 +982,55 @@
     });
 
     $('btn-quick-add').addEventListener('click', () => {
-      resetTripForm();
-      switchView('add-trip');
+      requireAdmin(() => {
+        resetTripForm();
+        switchView('add-trip');
+      });
+    });
+
+    // Staff Admin Login / Logout Controls
+    const triggerLogin = () => openAdminLoginDialog('');
+    $('btn-open-admin-login').addEventListener('click', triggerLogin);
+    $('btn-sidebar-login').addEventListener('click', triggerLogin);
+
+    const triggerLogout = () => {
+      DS.logoutAdmin();
+      updateAuthUI();
+      if (ui.activeView === 'add-trip') switchView('dashboard');
+      showToast('ออกจากระบบเจ้าหน้าที่แล้ว (กลับสู่โหมดอ่านอย่างเดียว)', 'info');
+    };
+    $('btn-sidebar-logout').addEventListener('click', triggerLogout);
+    $('btn-topbar-logout').addEventListener('click', triggerLogout);
+
+    $('btn-toggle-passcode').addEventListener('click', () => {
+      const inp = $('input-admin-passcode');
+      inp.type = inp.type === 'password' ? 'text' : 'password';
+    });
+
+    $('admin-login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const pass = $('input-admin-passcode').value.trim();
+      const errBox = $('admin-login-error');
+      const submitBtn = $('btn-admin-login-submit');
+      errBox.classList.remove('visible');
+      submitBtn.disabled = true;
+      try {
+        await DS.loginAdmin(pass);
+        $('dialog-admin-login').close();
+        updateAuthUI();
+        showToast('เข้าสู่ระบบเจ้าหน้าที่เรียบร้อยแล้ว', 'success');
+        if (typeof ui.pendingAdminAction === 'function') {
+          const next = ui.pendingAdminAction;
+          ui.pendingAdminAction = null;
+          next();
+        }
+      } catch (err) {
+        errBox.textContent = err.message || 'รหัสผ่านเจ้าหน้าที่ไม่ถูกต้อง';
+        errBox.classList.add('visible');
+        $('input-admin-passcode').focus();
+      } finally {
+        submitBtn.disabled = false;
+      }
     });
 
     $('btn-see-all-trips').addEventListener('click', () => switchView('trips'));
@@ -1057,7 +1164,7 @@
         renderAll();
         switchView('trips');
       } catch (err) {
-        showToast('บันทึกไม่สำเร็จ: ' + err.message, 'error');
+        handleAuthFailure(err, 'บันทึกไม่สำเร็จ');
       } finally {
         btn.disabled = false;
       }
@@ -1104,7 +1211,7 @@
     $('btn-reset-prison-filters').addEventListener('click', () => {
       jumpToPrisonsFilter({ zone: '', province: '', status: 'all' });
     });
-    $('btn-add-master-prison').addEventListener('click', () => openMasterPrisonDialog(null));
+    $('btn-add-master-prison').addEventListener('click', () => requireAdmin(() => openMasterPrisonDialog(null)));
 
     $('master-prison-form').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -1124,7 +1231,7 @@
         showToast(res.message, 'success');
         renderAll();
       } catch (err) {
-        showToast(err.message || 'บันทึกไม่สำเร็จ', 'error');
+        handleAuthFailure(err, 'บันทึกไม่สำเร็จ');
       }
     });
 
@@ -1193,13 +1300,16 @@
     });
 
     // Settings Dialog Actions
-    $('btn-open-settings').addEventListener('click', openSettingsDialog);
+    $('btn-open-settings').addEventListener('click', () => requireAdmin(openSettingsDialog));
     $('btn-test-gas').addEventListener('click', async () => {
       const url = $('input-gas-url').value.trim();
       if (!url) return showToast('กรุณาวาง Google Apps Script URL ก่อนทดสอบ', 'error');
       try {
         const res = await DS.testGasConnection(url);
-        showToast(`เชื่อมต่อสำเร็จ: ${res.title} (${res.serverTime})`, 'success');
+        const authNote = res.authConfigured === false
+          ? ' (คำเตือน: ยังไม่ได้ตั้ง ADMIN_PASSCODE ใน Script Properties)'
+          : res.authConfigured === true ? ' · ตั้งรหัสผ่านเจ้าหน้าที่แล้ว' : '';
+        showToast(`เชื่อมต่อสำเร็จ: ${res.title}${authNote}`, 'success');
       } catch (err) {
         showToast('เชื่อมต่อไม่สำเร็จ: ' + err.message, 'error');
       }
@@ -1230,7 +1340,7 @@
         renderAll();
         showToast(res.message, 'success');
       } catch (err) {
-        showToast(err.message, 'error');
+        handleAuthFailure(err, 'ปรับมาตรฐานไม่สำเร็จ');
       }
     });
   }

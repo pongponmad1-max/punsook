@@ -12,7 +12,8 @@
     GAS_URL: 'punsook_gas_url_v1',
     LOCAL_PRISONS: 'punsook_local_prisons_v1',
     LOCAL_VISITS: 'punsook_local_visits_v1',
-    LOCAL_DIRTY: 'punsook_local_dirty_v1'
+    LOCAL_DIRTY: 'punsook_local_dirty_v1',
+    ADMIN_PASSCODE: 'punsook_admin_passcode_v1'
   };
 
   const SPREADSHEET_ID = (global.SEED_DATA && global.SEED_DATA.spreadsheetId)
@@ -171,7 +172,7 @@
   }
 
   // ---------- Apps Script API Call ----------
-  async function callAppsScript(gasUrl, action, payload) {
+  async function callAppsScript(gasUrl, action, payload, passcode) {
     const cleanUrl = String(gasUrl || '').trim();
     if (!cleanUrl) throw new Error('ยังไม่ได้ตั้งค่า Google Apps Script URL');
 
@@ -187,14 +188,21 @@
     }
 
     // Use text/plain to avoid CORS preflight with Google Apps Script Web App
+    const reqBody = { action, payload: payload || {} };
+    if (passcode !== undefined) reqBody.passcode = passcode;
+
     const resp = await fetch(cleanUrl, {
       method: 'POST',
       redirect: 'follow',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ action, payload: payload || {} })
+      body: JSON.stringify(reqBody)
     });
     const data = await resp.json();
-    if (!data.ok) throw new Error(data.error || 'Apps Script write error');
+    if (!data.ok) {
+      const err = new Error(data.error || 'Apps Script write error');
+      if (data.authError) err.authError = true;
+      throw err;
+    }
     return data;
   }
 
@@ -604,12 +612,51 @@
       return callAppsScript(url, 'ping');
     },
 
-    // ---------- Mutations (Real-time Apps Script OR Local Preview fallback) ----------
+    // ---------- Admin Auth (Session-scoped, Server-verified via Apps Script) ----------
+    getAdminPasscode() {
+      try { return sessionStorage.getItem(STORAGE_KEYS.ADMIN_PASSCODE) || ''; } catch (_) { return ''; }
+    },
+
+    isAdmin() {
+      return Boolean(this.getAdminPasscode());
+    },
+
+    logoutAdmin() {
+      try { sessionStorage.removeItem(STORAGE_KEYS.ADMIN_PASSCODE); } catch (_) {}
+    },
+
+    async loginAdmin(passcode) {
+      const clean = String(passcode || '').trim();
+      if (!clean) throw new Error('กรุณากรอกรหัสผ่านเจ้าหน้าที่');
+      const gasUrl = this.getGasUrl();
+      if (!gasUrl) throw new Error('ยังไม่ได้เชื่อมต่อ Google Apps Script URL');
+      const data = await callAppsScript(gasUrl, 'verifyAuth', {}, clean);
+      try { sessionStorage.setItem(STORAGE_KEYS.ADMIN_PASSCODE, clean); } catch (_) {}
+      return data;
+    },
+
+    async _callAuthorizedWrite(action, payload) {
+      const gasUrl = this.getGasUrl();
+      const passcode = this.getAdminPasscode();
+      if (!passcode) {
+        const err = new Error('กรุณาเข้าสู่ระบบเจ้าหน้าที่ก่อนแก้ไขข้อมูล');
+        err.authError = true;
+        throw err;
+      }
+      try {
+        return await callAppsScript(gasUrl, action, payload, passcode);
+      } catch (err) {
+        if (err && err.authError) this.logoutAdmin();
+        throw err;
+      }
+    },
+
+    // ---------- Mutations (Real-time Apps Script with Server Auth OR Local Preview fallback) ----------
     async saveTrip({ tripId, visitDate, leader, mission, note, prisons, isEdit }) {
       const gasUrl = this.getGasUrl();
       if (gasUrl) {
         const action = isEdit ? 'updateTrip' : 'addTrip';
-        const data = await callAppsScript(gasUrl, action, {
+        const data = await this._callAuthorizedWrite(action, {
           tripId, visitDate, leader, mission, note, prisons
         });
         this.applyData(data.prisons, data.visits, 'gas', data.syncedAt);
@@ -667,7 +714,7 @@
     async deleteTrip(tripId) {
       const gasUrl = this.getGasUrl();
       if (gasUrl) {
-        const data = await callAppsScript(gasUrl, 'deleteTrip', { tripId });
+        const data = await this._callAuthorizedWrite('deleteTrip', { tripId });
         this.applyData(data.prisons, data.visits, 'gas', data.syncedAt);
         return { message: data.message || `ลบทริป ${tripId} จาก Google Sheet เรียบร้อย`, remote: true };
       }
@@ -696,7 +743,7 @@
       const gasUrl = this.getGasUrl();
       if (gasUrl) {
         const action = isEdit ? 'updatePrison' : 'addPrison';
-        const data = await callAppsScript(gasUrl, action, {
+        const data = await this._callAuthorizedWrite(action, {
           originalName, name, type, province, zone: Number(zone), hospital, cascadeVisits: true
         });
         this.applyData(data.prisons, data.visits, 'gas', data.syncedAt);
@@ -740,7 +787,7 @@
     async deletePrison(name) {
       const gasUrl = this.getGasUrl();
       if (gasUrl) {
-        const data = await callAppsScript(gasUrl, 'deletePrison', { name, force: false });
+        const data = await this._callAuthorizedWrite('deletePrison', { name, force: false });
         this.applyData(data.prisons, data.visits, 'gas', data.syncedAt);
         return { message: data.message || `ลบเรือนจำ "${name}" เรียบร้อย`, remote: true };
       }
@@ -761,7 +808,7 @@
     async normalizeSheetRemote() {
       const gasUrl = this.getGasUrl();
       if (!gasUrl) throw new Error('กรุณาเชื่อมต่อ Google Apps Script URL ก่อนดำเนินการ');
-      const data = await callAppsScript(gasUrl, 'normalizeSheet', {});
+      const data = await this._callAuthorizedWrite('normalizeSheet', {});
       this.applyData(data.prisons, data.visits, 'gas', data.syncedAt);
       return { message: data.message || 'ปรับมาตรฐานข้อมูลใน Google Sheet เรียบร้อยแล้ว' };
     }

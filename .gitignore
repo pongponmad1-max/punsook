@@ -1,0 +1,7 @@
+# Local development helper & OS files
+start-server.ps1
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+.vscode/

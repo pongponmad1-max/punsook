@@ -1501,6 +1501,73 @@ dialog.app-dialog::backdrop {
   z-index: 35;
 }
 
+/* ---------- Role-based UI Visibility (Read-Only vs Staff Admin) ---------- */
+body:not(.is-admin) .admin-only {
+  display: none !important;
+}
+
+body.is-admin .guest-only {
+  display: none !important;
+}
+
+.admin-mode-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: var(--emerald-100);
+  color: var(--emerald-700);
+  font-family: var(--font-heading);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.password-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.password-wrap .input {
+  padding-right: 44px;
+}
+
+.password-toggle-btn {
+  position: absolute;
+  right: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.password-toggle-btn:hover {
+  background: var(--royal-50);
+  color: var(--royal-800);
+}
+
+.auth-error-box {
+  background: var(--rose-50);
+  border: 1px solid #fecdd3;
+  color: var(--rose-700);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 13.5px;
+  margin-bottom: 14px;
+  display: none;
+}
+
+.auth-error-box.visible {
+  display: block;
+}
+
 /* ---------- Responsive ---------- */
 @media (max-width: 1100px) {
   .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

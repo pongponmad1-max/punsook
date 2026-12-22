@@ -54,7 +54,7 @@
         <button type="button" class="nav-btn" data-view="add-trip">
           <i data-lucide="plus-circle" class="nav-icon" style="width:18px;height:18px;"></i>
           <span>บันทึกการลงพื้นที่</span>
-          <span class="nav-badge gold">กรอกง่าย</span>
+          <span id="nav-badge-add-lock" class="nav-badge gold">เจ้าหน้าที่</span>
         </button>
 
         <div class="nav-section-label">ฐานข้อมูลและรายงาน</div>
@@ -81,8 +81,17 @@
             <span id="sync-status-label">กำลังโหลดข้อมูล...</span>
           </div>
           <div id="sync-meta-time" class="sync-meta">เชื่อมโยง Google Sheet</div>
+          <div id="sidebar-auth-meta" class="sync-meta" style="color:var(--gold-400);margin-top:4px;">โหมดดูข้อมูล (อ่านอย่างเดียว)</div>
         </div>
-        <button type="button" id="btn-open-settings" class="sidebar-link-btn">
+        <button type="button" id="btn-sidebar-login" class="sidebar-link-btn guest-only">
+          <i data-lucide="lock" style="width:15px;height:15px;"></i>
+          <span>เข้าสู่ระบบเจ้าหน้าที่</span>
+        </button>
+        <button type="button" id="btn-sidebar-logout" class="sidebar-link-btn admin-only" style="border-color:rgba(244,63,94,0.45);background:rgba(244,63,94,0.14);color:#fda4af;">
+          <i data-lucide="log-out" style="width:15px;height:15px;"></i>
+          <span>ออกจากระบบเจ้าหน้าที่</span>
+        </button>
+        <button type="button" id="btn-open-settings" class="sidebar-link-btn admin-only">
           <i data-lucide="plug-zap" style="width:15px;height:15px;"></i>
           <span>ตั้งค่าเชื่อมต่อ Google Sheet</span>
         </button>
@@ -107,13 +116,24 @@
           </div>
         </div>
         <div class="topbar-actions">
+          <span class="admin-mode-pill admin-only">
+            <i data-lucide="shield-check" style="width:14px;height:14px;"></i>
+            <span>โหมดเจ้าหน้าที่</span>
+          </span>
           <button type="button" id="btn-refresh-sync" class="btn btn-secondary btn-sm" title="ดึงข้อมูลล่าสุดจาก Google Sheet">
             <i data-lucide="refresh-cw" style="width:15px;height:15px;"></i>
             <span>ซิงค์ข้อมูล</span>
           </button>
-          <button type="button" id="btn-quick-add" class="btn btn-gold btn-sm">
+          <button type="button" id="btn-open-admin-login" class="btn btn-primary btn-sm guest-only">
+            <i data-lucide="lock" style="width:15px;height:15px;"></i>
+            <span>เข้าสู่ระบบเจ้าหน้าที่</span>
+          </button>
+          <button type="button" id="btn-quick-add" class="btn btn-gold btn-sm admin-only">
             <i data-lucide="plus" style="width:16px;height:16px;"></i>
             <span>เพิ่มทริปลงพื้นที่</span>
+          </button>
+          <button type="button" id="btn-topbar-logout" class="btn btn-secondary btn-sm admin-only" title="ออกจากระบบเจ้าหน้าที่">
+            <i data-lucide="log-out" style="width:15px;height:15px;"></i>
           </button>
         </div>
       </header>
@@ -486,7 +506,7 @@
                   <th>โรงพยาบาลแม่ข่าย</th>
                   <th>ผู้ลงพื้นที่หลัก</th>
                   <th>ภารกิจที่ไป</th>
-                  <th>จัดการ</th>
+                  <th class="admin-only">จัดการ</th>
                 </tr>
               </thead>
               <tbody id="trips-table-tbody"></tbody>
@@ -505,7 +525,7 @@
               <button type="button" class="pill-tab" data-status="unvisited">ยังไม่เคยลงพื้นที่ <span class="pill-count" id="pill-unvisited">0</span></button>
               <button type="button" class="pill-tab" data-status="repeat">ลงซ้ำมากกว่า 1 ครั้ง <span class="pill-count" id="pill-repeat">0</span></button>
             </div>
-            <button type="button" id="btn-add-master-prison" class="btn btn-primary btn-sm">
+            <button type="button" id="btn-add-master-prison" class="btn btn-primary btn-sm admin-only">
               <i data-lucide="plus" style="width:15px;height:15px;"></i>
               <span>เพิ่มเรือนจำใหม่ (Master)</span>
             </button>
@@ -530,7 +550,7 @@
                   <th>โรงพยาบาลแม่ข่าย</th>
                   <th>สถานะ</th>
                   <th>ลงล่าสุด</th>
-                  <th style="text-align:right;">จัดการ</th>
+                  <th class="admin-only" style="text-align:right;">จัดการ</th>
                 </tr>
               </thead>
               <tbody id="prisons-directory-tbody"></tbody>
@@ -585,7 +605,7 @@
     <div id="detail-prison-body" class="dialog-body"></div>
     <div class="dialog-footer">
       <button type="button" class="btn btn-secondary" data-close-dialog>ปิดหน้าต่าง</button>
-      <button type="button" id="btn-detail-create-trip" class="btn btn-gold">
+      <button type="button" id="btn-detail-create-trip" class="btn btn-gold admin-only">
         <i data-lucide="plus-circle" style="width:16px;height:16px;"></i>
         <span>บันทึกทริปลงพื้นที่เรือนจำนี้</span>
       </button>
@@ -717,6 +737,41 @@
       <button type="button" class="btn btn-secondary" data-close-dialog>ยกเลิก</button>
       <button type="button" id="btn-confirm-ok" class="btn btn-danger">ยืนยัน</button>
     </div>
+  </dialog>
+
+  <!-- 6. Staff Admin Login Dialog -->
+  <dialog id="dialog-admin-login" class="app-dialog" style="max-width:440px;">
+    <form id="admin-login-form">
+      <div class="dialog-header">
+        <h3>เข้าสู่ระบบสำหรับเจ้าหน้าที่</h3>
+        <button type="button" class="dialog-close" data-close-dialog aria-label="ปิด">
+          <i data-lucide="x" style="width:18px;height:18px;"></i>
+        </button>
+      </div>
+      <div class="dialog-body">
+        <p style="margin:0 0 14px;font-size:14.5px;color:var(--text-secondary);">
+          กรุณากรอกรหัสผ่านเจ้าหน้าที่เพื่อปลดล็อกสิทธิ์การ <strong>เพิ่ม / แก้ไข / ลบ</strong> ข้อมูลใน Google Sheet (ตรวจสอบรหัสผ่านที่ฝั่ง Google Apps Script โดยตรง)
+        </p>
+        <div id="admin-login-error" class="auth-error-box"></div>
+        <div class="field-group" style="margin-bottom:6px;">
+          <label class="field-label" for="input-admin-passcode">รหัสผ่านเจ้าหน้าที่ <span class="field-required">*</span></label>
+          <div class="password-wrap">
+            <input type="password" id="input-admin-passcode" class="input" autocomplete="current-password" placeholder="กรอกรหัสผ่าน..." required />
+            <button type="button" id="btn-toggle-passcode" class="password-toggle-btn" aria-label="แสดงหรือซ่อนรหัสผ่าน">
+              <i data-lucide="eye" style="width:17px;height:17px;"></i>
+            </button>
+          </div>
+          <div class="field-hint">สิทธิ์จะถูกจำไว้เฉพาะแท็บนี้ และล็อกอัตโนมัติเมื่อปิดหน้าต่างเบราว์เซอร์</div>
+        </div>
+      </div>
+      <div class="dialog-footer">
+        <button type="button" class="btn btn-secondary" data-close-dialog>ยกเลิก</button>
+        <button type="submit" id="btn-admin-login-submit" class="btn btn-primary">
+          <i data-lucide="unlock" style="width:15px;height:15px;"></i>
+          <span>ยืนยันเข้าสู่ระบบ</span>
+        </button>
+      </div>
+    </form>
   </dialog>
 
   <!-- Toast Container -->
